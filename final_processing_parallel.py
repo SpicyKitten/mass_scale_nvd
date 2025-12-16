@@ -11,6 +11,7 @@ from git import Repo, GitCommandError, GitError, ODBError
 from nltk.stem.snowball import SnowballStemmer
 from os.path import exists
 from pathlib import Path
+from placeholder import _FAILED
 from tqdm import tqdm
 from typing import Optional
 from utils.util import key_to_str, lookup
@@ -27,8 +28,14 @@ def git_run(command: str, directory=None):
 def get_dir_size(path: str | Path) -> int:
     if not Path(path).exists():
         return -1
-    out = subprocess.check_output(["du", "-sb", str(path)])
-    return int(out.split()[0])
+    print(f'{path} exists, getting size')
+    try:
+        out = subprocess.check_output(["du", "-sb", str(path)])
+        return int(out.split()[0])
+    except subprocess.CalledProcessError as e:
+        msg = str(e)
+        print(msg)
+        return -1
 
 
 def get_human_readable_dir_size(path: str | Path) -> str:
@@ -47,13 +54,20 @@ def clone_or_update(repo_url, repo_dir: Path):
     clone_cmd = f"git clone --no-tags --filter=blob:none {repo_url} {repo_dir}"
     if not repo_dir.exists():
         print(f'Cloning {repo_url} into {repo_dir}...')
-        try:
-            git_run(clone_cmd)
-            # Repo.clone_from(repo_url, repo_dir)
-        except subprocess.CalledProcessError as e:
-            msg = str(e)
-            print(msg)
-            return
+        attempts = [1, 5, 10, 20, 40, _FAILED]
+        for delay in attempts:
+            try:
+                git_run(clone_cmd)
+                break
+                # Repo.clone_from(repo_url, repo_dir)
+            except subprocess.CalledProcessError as e:
+                if delay is _FAILED:
+                    msg = str(e)
+                    print(msg)
+                    return
+                print(f'Clone failed, backing off for {delay} minutes for repo {repo_url}')
+                time.sleep(delay * 60)
+
     else:
         print(f'Fetching updates from remote...')
         origin = None
@@ -69,11 +83,21 @@ def clone_or_update(repo_url, repo_dir: Path):
         finally:
             del repo
         if not origin:
+            print('Origin not found for {repo_url}')
             return
         try:
-            git_run(f'git fetch {origin.name} --prune', str(repo_dir))
+            attempts = [1, 5, 10, 20, 40, _FAILED]
+            for delay in attempts:
+                try:
+                    git_run(f'git fetch {origin.name} --prune', str(repo_dir))
+                    break
+                except subprocess.CalledProcessError:
+                    if delay is _FAILED:
+                        raise
+                    print(f'Fetch failed, backing off for {delay} minutes for repo {repo_url}')
+                    time.sleep(delay * 60)
         except subprocess.CalledProcessError:
-            print("Fetch failed, deleting repo and recloning...")
+            print(f'Fetch failed, deleting repo {repo_url} and recloning...')
             shutil.rmtree(repo_dir, ignore_errors=True)
             try:
                 git_run(f"git clone --no-tags --filter=blob:none {repo_url} {repo_dir}")
@@ -86,6 +110,7 @@ def clone_or_update(repo_url, repo_dir: Path):
 
 
 def delete_repo(repo_dir: Path) -> None:
+    print(f'deleting repo: {repo_dir}')
     if os.path.exists(repo_dir):
         shutil.rmtree(repo_dir)
 
@@ -219,7 +244,7 @@ def process_project(args):
         #         output_analyses[commit_hash] = analysis
     finally:
         byte_size = get_dir_size(repo_dir)
-        if byte_size < 5 * 1048576:
+        if 0 <= byte_size < 5 * 1048576:
             delete_repo(target_path / 'downloads' / user / repo)
 
     return project, output_related, output_analyses, output_messages, byte_size
@@ -247,9 +272,14 @@ def main(year_range=[1999, 2026],
         output_analyses = {}
         output_messages = {}
         repo_sizes[bug_type] = {}
+        projects = set()
         try:
             tasks = []
             for project, related_commits in bug_data.items():
+                if project.lower() in projects:
+                    raise AssertionError(f'Duplicate project detected: {project}')
+                else:
+                    projects.add(project.lower())
                 tasks.append((project, related_commits, bug_type, target_path, year_range))
 
             print(f"Launching {len(tasks)} parallel project jobs...")
