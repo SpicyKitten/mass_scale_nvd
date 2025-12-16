@@ -1,0 +1,8 @@
+*.pyc
+config.cfg
+cves/
+__pycache__/
+*.txt
+major_projects.py
+final_processing.py
+cve_data
