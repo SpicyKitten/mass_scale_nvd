@@ -33,9 +33,10 @@ def get_dir_size(path: str | Path) -> int:
         out = subprocess.check_output(["du", "-sb", str(path)])
         return int(out.split()[0])
     except subprocess.CalledProcessError as e:
-        msg = str(e)
-        print(msg)
-        return -1
+        raise
+    #     msg = str(e)
+    #     print(msg)
+    #     return -1
 
 
 def get_human_readable_dir_size(path: str | Path) -> str:
@@ -112,7 +113,7 @@ def clone_or_update(repo_url, repo_dir: Path):
 def delete_repo(repo_dir: Path) -> None:
     print(f'deleting repo: {repo_dir}')
     if os.path.exists(repo_dir):
-        shutil.rmtree(repo_dir)
+        shutil.rmtree(repo_dir, ignore_errors=True)
 
 
 def normalize(message):
@@ -244,7 +245,9 @@ def process_project(args):
         #         output_analyses[commit_hash] = analysis
     finally:
         byte_size = get_dir_size(repo_dir)
-        if 0 <= byte_size < 5 * 1048576:
+        print(f'Repo {user}/{repo} of size {byte_size}')
+        if 0 <= byte_size < 1024 * 1048576:
+            print(f'Deleting repo {user}/{repo}')
             delete_repo(target_path / 'downloads' / user / repo)
 
     return project, output_related, output_analyses, output_messages, byte_size
@@ -267,6 +270,10 @@ def main(year_range=[1999, 2026],
         print(bug_type)
         with open(target_path / f'processed_{bug_type}.json', 'r') as target_file:
             bug_data = json.load(target_file)
+        merged = defaultdict(list)
+        for key, value in bug_data.items():
+            merged[key.lower()].extend(value)
+        bug_data = dict(merged)
         print(len(bug_data))
         output_related = defaultdict(list)
         output_analyses = {}
