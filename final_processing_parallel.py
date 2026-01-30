@@ -52,7 +52,7 @@ def get_human_readable_dir_size(path: str | Path) -> str:
 
 
 def clone_or_update(repo_url, repo_dir: Path):
-    clone_cmd = f"git clone --no-tags --filter=blob:none {repo_url} {repo_dir}"
+    clone_cmd = f"git clone --no-tags {repo_url} {repo_dir}"
     if not repo_dir.exists():
         print(f'Cloning {repo_url} into {repo_dir}...')
         attempts = [1, 5, 10, 20, 40, _FAILED]
@@ -67,6 +67,7 @@ def clone_or_update(repo_url, repo_dir: Path):
                     print(msg)
                     return
                 print(f'Clone failed, backing off for {delay} minutes for repo {repo_url}')
+                delete_repo(repo_dir)
                 time.sleep(delay * 60)
 
     else:
@@ -101,7 +102,8 @@ def clone_or_update(repo_url, repo_dir: Path):
             print(f'Fetch failed, deleting repo {repo_url} and recloning...')
             shutil.rmtree(repo_dir, ignore_errors=True)
             try:
-                git_run(f"git clone --no-tags --filter=blob:none {repo_url} {repo_dir}")
+                # git_run(f"git clone --no-tags --filter=blob:none {repo_url} {repo_dir}")
+                git_run(clone_cmd)
             except subprocess.CalledProcessError as e:
                 msg = str(e)
                 print(msg)
@@ -246,7 +248,7 @@ def process_project(args):
     finally:
         byte_size = get_dir_size(repo_dir)
         print(f'Repo {user}/{repo} of size {byte_size}')
-        if 0 <= byte_size < 1024 * 1048576:
+        if 0 <= byte_size < 20 * (1024 ** 3):
             print(f'Deleting repo {user}/{repo}')
             delete_repo(target_path / 'downloads' / user / repo)
 
